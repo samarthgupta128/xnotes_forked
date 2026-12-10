@@ -1,5 +1,5 @@
 # XNotes Cloud Sync Suite (Android + Linux Desktop)
-NOTE : Completely slopped , made for personal use
+NOTE : Completely slopped , made for personal use. 
 A local-first, private-cloud extension of **[xnotes-android](https://github.com/shardulvs/xnotes-android)** adding **Tailscale & same-Wi-Fi FastCDC delta sync** plus a **native Linux Desktop viewer/app**, while keeping every existing Android feature intact.
 
 ---
