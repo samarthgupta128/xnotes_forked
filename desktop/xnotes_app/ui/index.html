@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XNotes Desktop</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body class="theme-dark">
+  <div id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-back-explorer" class="icon-btn hidden" title="Back to Explorer">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+          <span>Library</span>
+        </button>
+        <div class="brand" id="brand-title">
+          <span class="brand-mark">X</span>
+          <span class="brand-text">XNotes</span>
+        </div>
+        <div id="doc-title-bar" class="doc-title-bar hidden">
+          <span id="doc-title-text">Untitled</span>
+          <span id="doc-kind-badge" class="badge">xnote</span>
+          <span id="doc-dirty-dot" class="dirty-dot hidden" title="Unsaved annotations"></span>
+        </div>
+      </div>
+
+      <div class="topbar-center" id="viewer-controls">
+        <div class="tool-group hidden" id="viewer-toolbar">
+          <button class="tool-btn active" data-tool="pan" title="Pan / Inspect (V)">Pan</button>
+          <button class="tool-btn" data-tool="pen" title="Quick Pen (P)">Pen</button>
+          <button class="tool-btn" data-tool="highlighter" title="Highlighter (H)">Highlight</button>
+          <button class="tool-btn" data-tool="text" title="Add Text Note (T)">Text</button>
+          <input type="color" id="ink-color" value="#3b82f6" title="Ink Color" />
+          <button id="btn-save-edits" class="accent-btn hidden">Save &amp; Sync</button>
+          <span class="divider"></span>
+          <button id="btn-zoom-out" class="icon-btn" title="Zoom Out">-</button>
+          <span id="zoom-label" class="zoom-label">100%</span>
+          <button id="btn-zoom-in" class="icon-btn" title="Zoom In">+</button>
+          <button id="btn-zoom-fit" class="icon-btn" title="Fit Width">Fit</button>
+          <span class="divider"></span>
+          <select id="paper-theme-select" class="compact-select" title="Paper Display">
+            <option value="auto">Paper: Match Theme</option>
+            <option value="dark">Paper: Dark</option>
+            <option value="oled">Paper: OLED</option>
+            <option value="light">Paper: Light</option>
+            <option value="original">Paper: Original</option>
+          </select>
+          <button id="btn-toggle-sidebar" class="icon-btn" title="Pages &amp; Bookmarks">Pages</button>
+          <select id="waypoints-select" class="compact-select hidden" title="Jump to Waypoint"></select>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-theme-toggle" class="icon-btn" title="Toggle App Theme">Theme</button>
+        <button id="btn-sync-now" class="icon-btn hidden" title="Sync Now">Sync Now</button>
+        <button id="btn-cloud-modal" class="cloud-pill" title="Private Cloud &amp; Tailscale Settings">
+          <span id="cloud-dot" class="status-dot"></span>
+          <span id="cloud-label">Private Cloud</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Explorer Screen -->
+    <main id="explorer-view" class="explorer-layout">
+      <aside class="folder-sidebar">
+        <div class="sidebar-header">
+          <span>Folders</span>
+          <button id="btn-refresh" class="icon-btn small" title="Rescan Notes Folder">↻</button>
+        </div>
+        <div id="folder-tree" class="folder-tree"></div>
+        <div class="sidebar-footer">
+          <div id="workspace-path-label" class="muted-small"></div>
+          <div id="workspace-stats-label" class="muted-small"></div>
+        </div>
+      </aside>
+
+      <section class="explorer-main">
+        <div class="explorer-toolbar">
+          <div class="search-wrap">
+            <input id="search-input" type="search" placeholder="Search notes, folders, PDFs..." />
+          </div>
+          <div class="filter-pills">
+            <button class="pill active" data-kind="all">All</button>
+            <button class="pill" data-kind="note">Notes</button>
+            <button class="pill" data-kind="canvas">Canvases</button>
+            <button class="pill" data-kind="pdf">PDFs</button>
+          </div>
+          <select id="sort-select" class="compact-select">
+            <option value="modified">Sort: Modified</option>
+            <option value="name">Sort: Name</option>
+            <option value="size">Sort: Size</option>
+          </select>
+          <button id="btn-view-mode" class="icon-btn" title="Toggle Grid / List">Grid</button>
+          <button id="btn-new-note" class="accent-btn">+ New Note</button>
+        </div>
+
+        <div id="conflict-banner" class="conflict-banner hidden">
+          <span id="conflict-banner-text"></span>
+          <button id="btn-filter-conflicts" class="icon-btn small">Show Conflicts</button>
+        </div>
+
+        <div id="notes-container" class="notes-grid"></div>
+        <div id="empty-state" class="empty-state hidden">
+          <h3>No notes found in this folder</h3>
+          <p>Create a new note or sync from your Android phone over Tailscale or Wi-Fi.</p>
+          <button id="btn-empty-new" class="accent-btn">Create First Note</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Document Viewer Screen -->
+    <main id="viewer-view" class="viewer-layout hidden">
+      <aside id="viewer-sidebar" class="viewer-sidebar">
+        <div class="viewer-sidebar-tabs">
+          <button class="vtab active" data-tab="pages">Pages</button>
+          <button class="vtab" data-tab="bookmarks">Bookmarks</button>
+          <button class="vtab" data-tab="flow">Text Flow</button>
+        </div>
+        <div id="tab-pages" class="vtab-panel"></div>
+        <div id="tab-bookmarks" class="vtab-panel hidden"></div>
+        <div id="tab-flow" class="vtab-panel hidden"></div>
+      </aside>
+
+      <section id="viewer-stage" class="viewer-stage">
+        <div id="pages-scroll" class="pages-scroll"></div>
+        <div id="canvas-stage" class="canvas-stage hidden">
+          <canvas id="infinite-canvas"></canvas>
+          <div id="infinite-overlay" class="infinite-overlay"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Audio Player Dock -->
+    <div id="audio-dock" class="audio-dock hidden">
+      <span id="audio-dock-title">Recording</span>
+      <audio id="audio-player" controls></audio>
+      <button id="audio-dock-close" class="icon-btn small">✕</button>
+    </div>
+
+    <!-- New Note Modal -->
+    <div id="new-note-modal" class="modal hidden">
+      <div class="modal-card small-modal">
+        <div class="modal-header">
+          <h2>New Note</h2>
+          <button class="icon-btn modal-close" data-close="new-note-modal">✕</button>
+        </div>
+        <div class="modal-body">
+          <label class="field">
+            <span>Note Name</span>
+            <input id="new-note-name" type="text" placeholder="Lecture Notes" />
+          </label>
+          <label class="field">
+            <span>Folder (optional)</span>
+            <input id="new-note-folder" type="text" placeholder="e.g. Math/Week1" />
+          </label>
+          <label class="field">
+            <span>Page Ruling</span>
+            <select id="new-note-pattern">
+              <option value="lines">Ruled Lines</option>
+              <option value="grid">Grid</option>
+              <option value="dots">Dotted</option>
+              <option value="none">Blank</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Initial Text (optional)</span>
+            <textarea id="new-note-text" rows="4" placeholder="Type quick notes..."></textarea>
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button class="icon-btn modal-close" data-close="new-note-modal">Cancel</button>
+          <button id="btn-create-note-confirm" class="accent-btn">Create Note</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Private Cloud & Tailscale Modal -->
+    <div id="cloud-modal" class="modal hidden">
+      <div class="modal-card large-modal">
+        <div class="modal-header">
+          <h2>Private Cloud &amp; Tailscale Sync</h2>
+          <button class="icon-btn modal-close" data-close="cloud-modal">✕</button>
+        </div>
+        <div class="modal-body cloud-grid">
+          <div class="cloud-col">
+            <h3>This Device &amp; Network</h3>
+            <div id="cloud-net-summary" class="info-box"></div>
+
+            <h3>Pair Another Device (Android / Windows / Linux)</h3>
+            <div class="pair-box">
+              <div id="pair-qr" class="pair-qr"></div>
+              <div class="pair-details">
+                <div class="pair-code-label">One-Time Pairing Code</div>
+                <div id="pair-code-value" class="pair-code">------</div>
+                <div id="pair-urls" class="muted-small"></div>
+                <button id="btn-new-pair-code" class="icon-btn small">Regenerate Code</button>
+              </div>
+            </div>
+
+            <h3>Tailscale Peers</h3>
+            <div id="tailscale-peers" class="peer-list"></div>
+          </div>
+
+          <div class="cloud-col">
+            <h3>Paired Devices</h3>
+            <div id="paired-devices-list" class="peer-list"></div>
+
+            <h3>Sync Client Mode (Optional: Connect to Remote Hub)</h3>
+            <div class="info-box">
+              <div class="field-row">
+                <input id="remote-hub-url" type="text" placeholder="http://100.x.y.z:8420" />
+                <input id="remote-pair-code" type="text" placeholder="6-digit code" class="short-input" />
+                <button id="btn-connect-hub" class="accent-btn">Pair &amp; Sync</button>
+              </div>
+              <div id="discovered-hubs-list" class="muted-small" style="margin-top:8px;"></div>
+              <div id="client-sync-status" class="muted-small" style="margin-top:8px;"></div>
+            </div>
+
+            <h3>Recent Sync Activity</h3>
+            <div id="sync-events-log" class="events-log"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="/renderer.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

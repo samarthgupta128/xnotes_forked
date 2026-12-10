@@ -1,0 +1,29 @@
+# --- Gradle / Android ---
+.gradle/
+build/
+**/build/
+!app/src/main/cpp/pdfium/build/
+.cxx/
+.idea/
+*.iml
+*.iws
+*.ipr
+captures/
+output.json
+local.properties
+*.jks
+*.keystore
+keystore.properties
+
+# --- Python / Desktop ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.db
+*.db-wal
+*.db-shm
+
+# --- Misc ---
+.DS_Store
+*.log
