@@ -801,6 +801,9 @@ private fun PrivateCloudSyncSection(editor: Editor) {
         CheckRow(stringResource(R.string.sync_auto), sync.autoSync) {
             sync.setAutoSyncEnabled(it)
         }
+        CheckRow(stringResource(R.string.sync_mirror_mode), sync.mirrorMode) {
+            sync.setMirrorModeEnabled(it)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(
                 enabled = !sync.isSyncing,

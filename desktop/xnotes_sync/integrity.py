@@ -1,6 +1,6 @@
 """File filtering and structural integrity guards for XNotes documents.
 
-Prevents torn writes (e.g. mid-save ZipTail or XnotesPdf incremental updates)
+Prevents torn writes (e.g. mid-save ZIP updates or incremental PDF writes)
 from being indexed or synced across devices.
 """
 

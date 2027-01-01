@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-# GF(256) with primitive polynomial x^8 + x^4 + x^3 + x^2 + 1 (0x11d)
 _EXP = [0] * 512
 _LOG = [0] * 256
 _x = 1
@@ -45,7 +44,6 @@ def _rs_remainder(data: list[int], ec_len: int) -> list[int]:
     return res[len(data) :]
 
 
-# (version, size, [(count, data_cw, ec_cw), ...], align_centers)
 _VERSIONS_L: list[tuple[int, int, list[tuple[int, int, int]], list[int]]] = [
     (1, 21, [(1, 19, 7)], []),
     (2, 25, [(1, 34, 10)], [6, 18]),
@@ -79,7 +77,7 @@ def _encode_codewords(payload: bytes) -> tuple[int, int, list[int], list[int]]:
         for b in range(width - 1, -1, -1):
             bits.append((val >> b) & 1)
 
-    push_bits(0b0100, 4)  # Byte mode
+    push_bits(0b0100, 4)
     push_bits(n, 8 if ver <= 9 else 16)
     for byte in payload:
         push_bits(byte, 8)
@@ -164,11 +162,7 @@ def _build_matrix(ver: int, size: int, codewords: list[int], align: list[int]) -
                 if not (0 <= r < size and 0 <= c < size):
                     continue
                 if 0 <= dr <= 6 and 0 <= dc <= 6:
-                    dark = (
-                        dr in (0, 6)
-                        or dc in (0, 6)
-                        or (2 <= dr <= 4 and 2 <= dc <= 4)
-                    )
+                    dark = dr in (0, 6) or dc in (0, 6) or (2 <= dr <= 4 and 2 <= dc <= 4)
                     set_mod(r, c, 1 if dark else 0)
                 else:
                     set_mod(r, c, 0)
@@ -182,7 +176,7 @@ def _build_matrix(ver: int, size: int, codewords: list[int], align: list[int]) -
         set_mod(6, i, val)
         set_mod(i, 6, val)
 
-    set_mod(size - 8, 8, 1)  # Dark module
+    set_mod(size - 8, 8, 1)
 
     for r in align:
         for c in align:
@@ -193,7 +187,6 @@ def _build_matrix(ver: int, size: int, codewords: list[int], align: list[int]) -
                     dark = max(abs(dr), abs(dc)) != 1
                     set_mod(r + dr, c + dc, 1 if dark else 0)
 
-    # Reserve format info areas
     for i in range(9):
         if i != 6:
             func[8][i] = True
@@ -212,7 +205,6 @@ def _build_matrix(ver: int, size: int, codewords: list[int], align: list[int]) -
             set_mod(r, c, bit)
             set_mod(c, r, bit)
 
-    # Place data bits
     all_bits: list[int] = []
     for cw in codewords:
         for b in range(7, -1, -1):
@@ -256,7 +248,7 @@ def _build_matrix(ver: int, size: int, codewords: list[int], align: list[int]) -
             for c in range(size):
                 if not func[r][c] and mask_fn(m, r, c):
                     cand[r][c] ^= 1
-        fmt = _bch_format(0b01, m)  # ECC Level L = 01
+        fmt = _bch_format(0b01, m)
         for i in range(6):
             bit = (fmt >> (14 - i)) & 1
             cand[8][i] = bit
@@ -272,7 +264,6 @@ def _build_matrix(ver: int, size: int, codewords: list[int], align: list[int]) -
         cand[8][size - 8] = (fmt >> 7) & 1
         cand[8][size - 7] = (fmt >> 6) & 1
 
-        # Penalty score (simplified rules 1+3+4 sufficient for clean contrast)
         pen = 0
         for r in range(size):
             run = 1

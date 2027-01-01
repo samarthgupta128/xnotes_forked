@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xnotes-desktop"
+version = "1.0.0"
+description = "Read-only Linux desktop viewer and FastCDC Tailscale/LAN sync companion for XNotes notebooks, canvases, templates, and XNotes PDFs."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+  { name = "XNotes Desktop Contributors" }
+]
+keywords = ["xnotes", "notes", "handwriting", "pdf", "tailscale", "fastcdc", "linux", "sync"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: X11 Applications :: GTK",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Office/Business",
+  "Topic :: Utilities",
+]
+# Core sync hub and viewer backend use only the Python standard library.
+dependencies = []
+
+[project.optional-dependencies]
+export = ["pycairo>=1.23", "Pillow>=10.0"]
+pdf = ["pypdf>=4.0"]
+dev = ["Pillow>=10.0"]
+
+[project.scripts]
+xnotes-desktop = "xnotes_app.main:main"
+xnotes-syncd = "xnotes_sync.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["xnotes_app*", "xnotes_sync*"]
+
+[tool.setuptools.package-data]
+xnotes_app = ["ui/*"]

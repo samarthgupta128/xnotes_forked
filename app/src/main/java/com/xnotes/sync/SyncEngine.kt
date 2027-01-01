@@ -65,6 +65,8 @@ class SyncEngine private constructor(private val appContext: Context) {
         private set
     var autoSync by mutableStateOf(store.getMeta("auto_sync", "true") != "false")
         private set
+    var mirrorMode by mutableStateOf(store.getMeta("mirror_mode", "true") != "false")
+        private set
     var isSyncing by mutableStateOf(false)
         private set
     var lastSummary by mutableStateOf(store.getMeta("last_summary"))
@@ -80,6 +82,11 @@ class SyncEngine private constructor(private val appContext: Context) {
     fun setAutoSyncEnabled(enabled: Boolean) {
         autoSync = enabled
         store.setMeta("auto_sync", if (enabled) "true" else "false")
+    }
+
+    fun setMirrorModeEnabled(enabled: Boolean) {
+        mirrorMode = enabled
+        store.setMeta("mirror_mode", if (enabled) "true" else "false")
     }
 
     fun scanWifiHubs() {
@@ -224,11 +231,16 @@ class SyncEngine private constructor(private val appContext: Context) {
 
     private suspend fun publishSuccess(report: SyncReport) {
         val summary = buildString {
-            append("↓${report.pulled} ↑${report.pushed}")
-            if (report.deletedLocal + report.deletedRemote > 0) {
-                append(" 🗑${report.deletedLocal + report.deletedRemote}")
+            if (mirrorMode) {
+                append("Mirrored ↑${report.pushed}")
+                if (report.deletedRemote > 0) append(" 🗑${report.deletedRemote}")
+            } else {
+                append("↓${report.pulled} ↑${report.pushed}")
+                if (report.deletedLocal + report.deletedRemote > 0) {
+                    append(" 🗑${report.deletedLocal + report.deletedRemote}")
+                }
+                if (report.conflicts > 0) append(" ⚠${report.conflicts}")
             }
-            if (report.conflicts > 0) append(" ⚠${report.conflicts}")
             if (report.bytesSaved > 0L) append(" · saved ${formatBytes(report.bytesSaved)}")
         }
         store.setMeta("last_summary", summary)
@@ -252,6 +264,9 @@ class SyncEngine private constructor(private val appContext: Context) {
             ?: throw IllegalStateException("Hub unreachable over Tailscale or Wi-Fi")
 
         val ws = SafWorkspace(appContext, browseRoot)
+        if (store.getMeta("mirror_mode", "true") != "false") {
+            return@synchronized runMirrorPushBlocking(activeBase, token, ws)
+        }
         var localMap = ws.listFiles()
         val lastSeq = store.getMeta("remote_last_seq", "0").toLongOrNull() ?: 0L
 
@@ -535,6 +550,164 @@ class SyncEngine private constructor(private val appContext: Context) {
         store.setMeta("remote_last_seq", finalSeq.toString())
 
         SyncReport(pulled, pushed, deletedLocal, deletedRemote, conflicts, bytesTransferred, bytesSaved)
+    }
+
+    /**
+     * One-way Tablet -> PC mirror: NEVER downloads, modifies, or creates conflict copies on Tablet.
+     * Clones Tablet's exact notes folder onto PC, using FastCDC delta chunks and deleting any extra
+     * or conflicting files on PC.
+     */
+    private fun runMirrorPushBlocking(activeBase: String, token: String, ws: SafWorkspace): SyncReport {
+        val (stFiles, rawFiles) = httpRequest("GET", "$activeBase/api/v1/files", token = token)
+        if (stFiles != 200) throw IllegalStateException("Fetch PC file list failed (HTTP $stFiles)")
+        val filesObj = JSONObject(String(rawFiles, Charsets.UTF_8))
+        var remoteSeq = filesObj.optLong("current_seq", 0L)
+        val remoteArr = filesObj.optJSONArray("files") ?: JSONArray()
+        val remoteShaByPath = HashMap<String, String>(remoteArr.length())
+        for (i in 0 until remoteArr.length()) {
+            val o = remoteArr.getJSONObject(i)
+            val p = o.getString("path")
+            if (ws.isSyncableName(p.substringAfterLast('/'))) {
+                remoteShaByPath[p] = o.optString("sha256", "")
+            }
+        }
+
+        val localMap = ws.listFiles()
+        var pushed = 0
+        var deletedRemote = 0
+        var bytesTransferred = 0L
+        var bytesSaved = 0L
+
+        for ((relPath, entry) in localMap) {
+            val fState = store.getFileState(relPath)
+            val remoteSha = remoteShaByPath[relPath]
+            if (
+                fState != null &&
+                !fState.deleted &&
+                fState.localModified == entry.modified &&
+                fState.localSize == entry.size &&
+                entry.modified > 0L &&
+                remoteSha != null &&
+                remoteSha == fState.syncedSha256
+            ) {
+                continue
+            }
+
+            val tmp = File.createTempFile("mirror", ".bin", tmpDir)
+            try {
+                if (!ws.copyToTemp(entry.uri, tmp)) continue
+                if (!ws.validateFile(tmp, relPath)) continue
+                val fc = tmp.inputStream().use { FastCdc.chunkStream(it) }
+
+                if (remoteSha != null && remoteSha == fc.fullSha256) {
+                    store.putFileState(SyncStore.FileState(relPath, fc.fullSha256, remoteSeq, entry.modified, entry.size, fc.chunks, false))
+                    continue
+                }
+
+                val chunksJson = JSONArray().apply {
+                    for (c in fc.chunks) {
+                        put(JSONObject().put("sha256", c.sha256).put("offset", c.offset).put("length", c.length))
+                    }
+                }
+                val planBody = JSONObject()
+                    .put("path", relPath)
+                    .put("parent_sha256", remoteSha ?: "")
+                    .put("new_sha256", fc.fullSha256)
+                    .put("chunks", chunksJson)
+                    .put("force_mirror", true)
+                val (stP, rawP) = httpRequest("POST", "$activeBase/api/v1/sync/plan", planBody.toString().toByteArray(Charsets.UTF_8), token = token)
+                if (stP != 200) throw IllegalStateException("sync/plan failed ($stP)")
+                val plan = JSONObject(String(rawP, Charsets.UTF_8))
+                if (plan.optString("status") == "up_to_date") {
+                    val seqU = plan.optJSONObject("entry")?.optLong("seq", remoteSeq) ?: remoteSeq
+                    remoteSeq = maxOf(remoteSeq, seqU)
+                    store.putFileState(SyncStore.FileState(relPath, fc.fullSha256, seqU, entry.modified, entry.size, fc.chunks, false))
+                    continue
+                }
+
+                val missingArr = plan.optJSONArray("missing_hashes") ?: JSONArray()
+                val byHash = fc.chunks.associateBy { it.sha256 }
+                var uploadedThisFile = 0L
+                val missingList = ArrayList<String>(missingArr.length()).apply {
+                    for (k in 0 until missingArr.length()) add(missingArr.getString(k))
+                }
+
+                if (missingList.isNotEmpty()) {
+                    RandomAccessFile(tmp, "r").use { raf ->
+                        var idx = 0
+                        while (idx < missingList.size) {
+                            val end = minOf(idx + 24, missingList.size)
+                            val chunkMap = JSONObject()
+                            for (k in idx until end) {
+                                val h = missingList[k]
+                                val cm = byHash[h] ?: continue
+                                val raw = ByteArray(cm.length)
+                                raf.seek(cm.offset)
+                                raf.readFully(raw)
+                                uploadedThisFile += raw.size
+                                chunkMap.put(h, Base64.encodeToString(gzip(raw), Base64.NO_WRAP))
+                            }
+                            val (stU, _) = httpRequest(
+                                "POST",
+                                "$activeBase/api/v1/chunks/batch",
+                                JSONObject().put("chunks", chunkMap).toString().toByteArray(Charsets.UTF_8),
+                                token = token,
+                            )
+                            if (stU != 200) throw IllegalStateException("chunks/batch failed ($stU)")
+                            idx = end
+                        }
+                    }
+                }
+
+                val commitBody = JSONObject()
+                    .put("path", relPath)
+                    .put("parent_sha256", remoteSha ?: "")
+                    .put("new_sha256", fc.fullSha256)
+                    .put("chunks", chunksJson)
+                    .put("origin_device", Build.MODEL ?: "android")
+                    .put("force_mirror", true)
+                val (stC, rawC) = httpRequest("POST", "$activeBase/api/v1/sync/commit", commitBody.toString().toByteArray(Charsets.UTF_8), token = token)
+                if (stC != 200) throw IllegalStateException("sync/commit failed ($stC)")
+                val commitRes = JSONObject(String(rawC, Charsets.UTF_8))
+                val newSeq = commitRes.optJSONObject("entry")?.optLong("seq", remoteSeq) ?: remoteSeq
+                remoteSeq = maxOf(remoteSeq, newSeq)
+                store.putFileState(SyncStore.FileState(relPath, fc.fullSha256, newSeq, entry.modified, entry.size, fc.chunks, false))
+                pushed++
+                bytesTransferred += uploadedThisFile
+                bytesSaved += maxOf(0L, fc.totalSize - uploadedThisFile)
+            } finally {
+                tmp.delete()
+            }
+        }
+
+        // Delete any extra or conflicting files on PC that no longer exist on Tablet
+        for ((remotePath, remoteSha) in remoteShaByPath) {
+            if (localMap.containsKey(remotePath)) continue
+            val delBody = JSONObject()
+                .put("path", remotePath)
+                .put("parent_sha256", remoteSha)
+                .put("origin_device", Build.MODEL ?: "android")
+                .put("force_mirror", true)
+            val (stD, rawD) = httpRequest("POST", "$activeBase/api/v1/files/delete", delBody.toString().toByteArray(Charsets.UTF_8), token = token)
+            if (stD == 200) {
+                val resD = JSONObject(String(rawD, Charsets.UTF_8))
+                val seqD = resD.optJSONObject("entry")?.optLong("seq", remoteSeq) ?: remoteSeq
+                remoteSeq = maxOf(remoteSeq, seqD)
+                store.putFileState(SyncStore.FileState(remotePath, "", seqD, 0L, 0L, emptyList(), true))
+                if (resD.optString("status") == "deleted") deletedRemote++
+            }
+        }
+
+        store.setMeta("remote_last_seq", remoteSeq.toString())
+        return SyncReport(
+            pulled = 0,
+            pushed = pushed,
+            deletedLocal = 0,
+            deletedRemote = deletedRemote,
+            conflicts = 0,
+            bytesTransferred = bytesTransferred,
+            bytesSaved = bytesSaved,
+        )
     }
 
     private fun computeSafSha256(ws: SafWorkspace, entry: SafWorkspace.Entry): String {

@@ -117,7 +117,6 @@ def get_tailscale_info(timeout: float = 2.5) -> TailscaleInfo:
 def get_lan_ips() -> list[str]:
     """Return likely non-loopback, non-Tailscale local IPv4 addresses."""
     ips: list[str] = []
-    # Primary outbound interface probe (no packets actually sent on UDP)
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("192.0.2.1", 80))
@@ -152,7 +151,7 @@ def build_pair_uri(
     ts_info: TailscaleInfo | None = None,
     lan_ips: list[str] | None = None,
 ) -> str:
-    """Build a compact pairing URI for QR scanning on Android/Windows."""
+    """Build a compact pairing URI for QR scanning on peer devices."""
     from urllib.parse import urlencode
 
     ts = ts_info or get_tailscale_info()

@@ -1,0 +1,54 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-ci.yml"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop-ci.yml"
+
+jobs:
+  test-desktop:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install optional test & system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          python -m pip install --upgrade pip
+          pip install Pillow
+
+      - name: Byte-compile Python modules
+        run: python -m compileall -q xnotes_app xnotes_sync tests
+
+      - name: Run desktop release verification tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check xnotes_app/ui/renderer.js
+          node --check xnotes_app/ui/app.js
+
+      - name: Shell script syntax check
+        run: |
+          bash -n xnotes-linux
+          bash -n install.sh
+          bash -n uninstall.sh

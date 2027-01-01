@@ -1,0 +1,21 @@
+# Example systemd --user unit for XNotes Desktop sync daemon.
+# Replace %h/XNotes or paths as needed, then run:
+#   systemctl --user daemon-reload && systemctl --user enable --now xnotes-syncd.service
+
+[Unit]
+Description=XNotes Desktop Private Sync Hub
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/xnotes-desktop/app
+Environment=PYTHONPATH=%h/.local/share/xnotes-desktop/app
+Environment=XNOTES_DIR=%h/XNotes
+Environment=XNOTES_PORT=8420
+Environment=XNOTES_BIND=0.0.0.0
+ExecStart=/usr/bin/env python3 -m xnotes_app.main --headless
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

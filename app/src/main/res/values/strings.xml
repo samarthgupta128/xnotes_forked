@@ -1297,6 +1297,7 @@
     <string name="sync_syncing">Syncing…</string>
     <string name="sync_disconnect">Disconnect</string>
     <string name="sync_auto">Auto-sync on save and open</string>
+    <string name="sync_mirror_mode">Mirror mode (Tablet → PC only, never copy from PC)</string>
     <string name="sync_last_summary">Last sync: %1$s</string>
     <string name="sync_discovered_hubs">Hubs on Wi-Fi:</string>
 </resources>

@@ -63,12 +63,10 @@ class WorkspaceWatcher:
             cur = self._snapshot_disk()
             ready_to_scan = False
 
-            # Detect added/modified files and wait until size+mtime stay stable for debounce_sec
             for rel, meta in cur.items():
                 if last_snap.get(rel) != meta:
                     self._pending_stats[rel] = (meta[0], meta[1], now)
 
-            # Check deletions
             for rel in list(last_snap.keys()):
                 if rel not in cur:
                     self._pending_stats.pop(rel, None)

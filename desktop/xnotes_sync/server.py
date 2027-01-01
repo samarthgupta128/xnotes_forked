@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import gzip
-import hashlib
 import hmac
 import json
 import secrets
@@ -157,12 +156,10 @@ class SyncHubService:
                 parsed = urllib.parse.urlparse(self.path)
                 path = parsed.path
 
-                # WebSocket upgrade endpoint
                 if path == "/api/v1/events":
                     self._handle_websocket(parsed)
                     return
 
-                # Public minimal health check
                 if path == "/api/v1/health":
                     self._send_json(
                         200,
@@ -176,7 +173,6 @@ class SyncHubService:
                     )
                     return
 
-                # Local desktop UI extensions (loopback only)
                 if not path.startswith("/api/v1/"):
                     if not self._is_loopback():
                         self._send_json(403, {"error": "local UI is loopback-only"})
@@ -186,7 +182,6 @@ class SyncHubService:
                     self._send_json(404, {"error": "not found"})
                     return
 
-                # Authenticated Sync v1 GET routes
                 peer = self._auth_sync_peer()
                 if peer is None:
                     self._send_json(401, {"error": "unauthorized"})
@@ -346,6 +341,7 @@ class SyncHubService:
                         parent_sha256=str(body.get("parent_sha256") or ""),
                         new_sha256=str(body["new_sha256"]),
                         chunks=list(body.get("chunks") or []),
+                        force_mirror=bool(body.get("force_mirror", False)),
                     )
                     self._send_json(200, res)
                     return
@@ -377,6 +373,7 @@ class SyncHubService:
                         new_sha256=str(body["new_sha256"]),
                         chunks=list(body.get("chunks") or []),
                         origin_device=origin,
+                        force_mirror=bool(body.get("force_mirror", False)),
                     )
                     entry = res.get("entry")
                     if entry and res["status"] in ("committed", "conflict"):
@@ -389,6 +386,7 @@ class SyncHubService:
                         rel_path=str(body["path"]),
                         parent_sha256=str(body.get("parent_sha256") or ""),
                         origin_device=origin,
+                        force_mirror=bool(body.get("force_mirror", False)),
                     )
                     entry = res.get("entry")
                     if entry and res["status"] == "deleted":
@@ -484,8 +482,6 @@ class SyncHubService:
             self._httpd.server_close()
             self._httpd = None
         self.store.close()
-
-    # --- Pairing & status ---
 
     def ensure_pairing_code(self, force_new: bool = False) -> dict[str, Any]:
         with self._pairing_lock:

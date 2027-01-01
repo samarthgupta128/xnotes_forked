@@ -1,0 +1,4 @@
+# Optional Python packages for vector PDF/PNG export, rich thumbnails, and PDF outlines
+pycairo>=1.23
+Pillow>=10.0
+pypdf>=4.0

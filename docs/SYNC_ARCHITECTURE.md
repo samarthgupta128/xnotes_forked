@@ -13,7 +13,7 @@ This document defines the end-to-end architecture for syncing XNotes (`.xnote`, 
 2. **Private Cloud Topology: Hub-and-Spoke over Tailscale + LAN Discovery**
    - **Why Hub-and-Spoke beats pure P2P**:
      - Mobile devices sleep and go offline frequently. If Phone A edits a note while Phone B is asleep, pure P2P cannot sync when Phone A later sleeps.
-     - With your **Linux Workstation (`xnotes-syncd` / XNotes Linux)** acting as the **always-available Private Cloud Hub** on your Tailnet (e.g. `http://trail-blazer:8420` or `http://100.66.52.112:8420`), any device pushes/pulls changes whenever it wakes up or connects.
+     - With your **Linux Workstation (`xnotes-syncd` / XNotes Linux)** acting as the **always-available Private Cloud Hub** on your Tailnet (e.g. `http://<tailscale-host>:8420` or `http://100.x.y.z:8420`), any device pushes/pulls changes whenever it wakes up or connects.
      - When on the **same Wi-Fi**, Tailscale automatically upgrades connections to **direct LAN peer-to-peer UDP** (full Wi-Fi bandwidth, zero DERP relay). In addition, a lightweight **UDP LAN mDNS/beacon discovery (`8421`)** allows same-Wi-Fi discovery even if Tailscale is temporarily paused.
      - Optional future upgrade: Any desktop node (Windows or Linux) can run in `hub` mode or `client` mode; only the Hub role needs to be enabled on one primary machine.
 

@@ -1,3 +1,3 @@
-"""XNotes Linux Desktop App & Viewer."""
+"""XNotes Desktop — Read-only Linux viewer and sync companion."""
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"

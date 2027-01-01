@@ -1,0 +1,7 @@
+# Core runtime uses Python 3.10+ standard library only.
+# System packages are required for the GTK3/WebKit2 desktop shell and PDF rendering:
+#   Ubuntu/Debian: python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 poppler-utils
+#   Fedora:        python3-gobject gtk3 webkit2gtk4.1 poppler-utils
+#   Arch:          python-gobject gtk3 webkit2gtk-4.1 poppler
+#
+# See requirements-optional.txt and docs/INSTALL.md for PDF/PNG export & thumbnails.

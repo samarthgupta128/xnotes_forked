@@ -253,7 +253,6 @@ class SyncStore:
             """,
             (rel_path, seq, rev, sha256, size, mtime_ns, 1 if deleted else 0, now, origin_device, chunks_json),
         )
-        # Update chunk lookup index for live files
         self._conn.execute("DELETE FROM chunk_index WHERE rel_path = ?", (rel_path,))
         if not deleted:
             self._conn.executemany(
@@ -271,7 +270,6 @@ class SyncStore:
         events: list[FileRecord] = []
         disk_files: dict[str, Path] = {}
         for root, dirs, files in os.walk(self.notes_dir):
-            # Prune hidden directories
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for fname in files:
                 full = Path(root) / fname
@@ -300,7 +298,6 @@ class SyncStore:
 
                 sha256, size, chunks = chunk_file(full)
                 if prev is not None and not prev["deleted"] and prev["sha256"] == sha256:
-                    # Only mtime changed (e.g. touch/copy); update mtime silently without bumping seq
                     self._conn.execute(
                         "UPDATE files SET mtime_ns = ?, size = ? WHERE rel_path = ?",
                         (st.st_mtime_ns, size, rel),
@@ -345,8 +342,6 @@ class SyncStore:
             shutil.move(str(full), str(dest))
         except Exception:
             pass
-
-    # --- Chunk lookup & staging ---
 
     def has_chunk(self, sha256: str) -> bool:
         staged = self.staging_dir / sha256
@@ -410,6 +405,7 @@ class SyncStore:
         parent_sha256: str,
         new_sha256: str,
         chunks: list[dict[str, Any]],
+        force_mirror: bool = False,
     ) -> dict[str, Any]:
         norm = normalize_rel_path(rel_path)
         if is_ignored_relpath(norm):
@@ -423,10 +419,10 @@ class SyncStore:
                     "missing_hashes": [],
                     "entry": existing.to_dict(),
                 }
-            conflict = bool(
-                existing
-                and not existing.deleted
-                and existing.sha256 != parent_sha256
+            conflict = (
+                False
+                if force_mirror
+                else bool(existing and not existing.deleted and existing.sha256 != parent_sha256)
             )
 
         missing: list[str] = []
@@ -451,6 +447,7 @@ class SyncStore:
         new_sha256: str,
         chunks: list[dict[str, Any]],
         origin_device: str,
+        force_mirror: bool = False,
     ) -> dict[str, Any]:
         norm = normalize_rel_path(rel_path)
         if is_ignored_relpath(norm):
@@ -462,10 +459,10 @@ class SyncStore:
             if existing and not existing.deleted and existing.sha256 == new_sha256:
                 return {"status": "up_to_date", "entry": existing.to_dict()}
 
-            is_conflict = bool(
-                existing
-                and not existing.deleted
-                and existing.sha256 != parent_sha256
+            is_conflict = (
+                False
+                if force_mirror
+                else bool(existing and not existing.deleted and existing.sha256 != parent_sha256)
             )
             dest_rel = conflict_filename(norm, origin_device) if is_conflict else norm
             dest_abs = self.abs_path(dest_rel)
@@ -502,7 +499,6 @@ class SyncStore:
             finally:
                 tmp_file.unlink(missing_ok=True)
 
-            # Clean used staged chunks
             for c in chunk_objs:
                 (self.staging_dir / c.sha256).unlink(missing_ok=True)
 
@@ -522,13 +518,19 @@ class SyncStore:
                 "entry": rec.to_dict(),
             }
 
-    def commit_delete(self, rel_path: str, parent_sha256: str, origin_device: str) -> dict[str, Any]:
+    def commit_delete(
+        self,
+        rel_path: str,
+        parent_sha256: str,
+        origin_device: str,
+        force_mirror: bool = False,
+    ) -> dict[str, Any]:
         norm = normalize_rel_path(rel_path)
         with self._lock:
             existing = self.get_file(norm)
             if existing is None or existing.deleted:
                 return {"status": "already_deleted"}
-            if parent_sha256 and existing.sha256 != parent_sha256:
+            if not force_mirror and parent_sha256 and existing.sha256 != parent_sha256:
                 return {"status": "conflict", "entry": existing.to_dict()}
             self.move_to_trash(norm)
             rec = self._upsert_file_record(
@@ -557,7 +559,6 @@ class SyncStore:
             dst_abs.parent.mkdir(parents=True, exist_ok=True)
             os.replace(src_abs, dst_abs)
 
-            # Reindex src as deleted and dst as new file
             src_rec = self.get_file(src_rel)
             chunks = src_rec.chunks if src_rec else []
             sha256 = src_rec.sha256 if src_rec else ""
@@ -570,8 +571,6 @@ class SyncStore:
             del_rec = self._upsert_file_record(src_rel, "", 0, 0, [], origin_device, deleted=True)
             new_rec = self._upsert_file_record(dst_rel, sha256, size, st.st_mtime_ns, chunks, origin_device, deleted=False)
             return {"status": "moved", "deleted": del_rec.to_dict(), "entry": new_rec.to_dict()}
-
-    # --- Device Auth Tokens ---
 
     @staticmethod
     def hash_token(token: str) -> str:
@@ -621,8 +620,6 @@ class SyncStore:
             cur = self._conn.execute("DELETE FROM devices WHERE device_id = ?", (device_id,))
             self._conn.commit()
             return cur.rowcount > 0
-
-    # --- Client mode sync tracking ---
 
     def get_client_state(self, rel_path: str) -> dict[str, Any] | None:
         with self._lock:

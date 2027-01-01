@@ -1,7 +1,7 @@
 """Deterministic FastCDC content-defined chunking.
 
 Uses a fixed, deterministic 256-entry Gear hash table derived via SplitMix64 from
-a fixed seed so Linux, Windows, and Android (Kotlin) produce identical chunk
+a fixed seed so Linux, Windows, and Android peers produce identical chunk
 boundaries for the exact same byte stream.
 """
 
@@ -16,9 +16,6 @@ MIN_SIZE = 16 * 1024       # 16 KiB
 AVG_SIZE = 64 * 1024       # 64 KiB
 MAX_SIZE = 256 * 1024      # 256 KiB
 
-# Masks calibrated for AVG_SIZE = 64 KiB (2^16):
-# MASK_S (more 1-bits -> harder to match -> stretches past avg) = 17 bits
-# MASK_L (fewer 1-bits -> easier to match -> cuts near avg)   = 15 bits
 _MASK_S = 0x0000D90003530000
 _MASK_L = 0x0000D90003500000
 _U64_MASK = 0xFFFFFFFFFFFFFFFF
@@ -122,7 +119,6 @@ def chunk_stream(stream: BinaryIO, read_window: int = 4 * 1024 * 1024) -> tuple[
         if not eof and avail < MAX_SIZE:
             continue
 
-        # Only cut up to MAX_SIZE unless at EOF and remaining <= MAX_SIZE
         with memoryview(buf) as view:
             limit = avail if eof else min(avail, MAX_SIZE)
             if eof and avail <= MIN_SIZE:

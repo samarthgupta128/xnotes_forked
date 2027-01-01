@@ -14,7 +14,6 @@ import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Callable
 
 from .fastcdc import chunk_file, read_chunk_slice
@@ -50,7 +49,7 @@ class SyncReport:
 
 
 class SyncClient:
-    """Bidirectional local-first delta sync client against an XNotes Hub."""
+    """Local-first delta sync client against an XNotes Hub (supports strict read_only pull mode)."""
 
     def __init__(
         self,
@@ -60,6 +59,7 @@ class SyncClient:
         device_id: str | None = None,
         device_name: str | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
+        read_only: bool = False,
     ) -> None:
         self.store = store
         self.hub_url = (hub_url or store.get_meta("remote_hub_url") or "").rstrip("/")
@@ -68,6 +68,7 @@ class SyncClient:
         store.set_meta("client_device_id", self.device_id)
         self.device_name = device_name or store.device_name or default_device_name()
         self.on_event = on_event
+        self.read_only = bool(read_only)
         self._sync_lock = threading.Lock()
 
     def configure(self, hub_url: str, token: str) -> None:
@@ -88,7 +89,7 @@ class SyncClient:
             raise RuntimeError("remote hub URL not configured")
         url = f"{self.hub_url}{path}"
         data: bytes | None = None
-        headers = {"User-Agent": "XNotes-Sync/0.1"}
+        headers = {"User-Agent": "XNotes-Desktop-Sync/1.0"}
         if auth and self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         if body is not None:
@@ -136,7 +137,6 @@ class SyncClient:
             return report
 
         with self._sync_lock:
-            # Ensure local store index matches disk before syncing
             self.store.scan_local_workspace()
             last_seq = int(self.store.get_meta("remote_last_seq", "0") or "0")
 
@@ -150,7 +150,6 @@ class SyncClient:
             remote_seq = int(data.get("current_seq", last_seq))
             changes = data.get("changes", [])
 
-            # 1. Pull remote changes
             for item in changes:
                 rel = item["path"]
                 if is_ignored_relpath(rel):
@@ -160,29 +159,28 @@ class SyncClient:
                 except Exception as exc:
                     report.errors.append(f"pull {rel}: {exc}")
 
-            # 2. Push local changes
-            self.store.scan_local_workspace()
-            local_files = {r.rel_path: r for r in self.store.list_files(include_deleted=True)}
-            client_states = self.store.list_client_states()
+            if not self.read_only:
+                self.store.scan_local_workspace()
+                local_files = {r.rel_path: r for r in self.store.list_files(include_deleted=True)}
+                client_states = self.store.list_client_states()
 
-            all_paths = sorted(set(local_files.keys()) | set(client_states.keys()))
-            for rel in all_paths:
-                if is_ignored_relpath(rel):
-                    continue
-                rec = local_files.get(rel)
-                cstate = client_states.get(rel)
-                try:
-                    if rec is None or rec.deleted:
-                        if cstate and not cstate["deleted"] and cstate["synced_sha256"]:
-                            self._push_delete(rel, cstate["synced_sha256"], report)
-                    else:
-                        if cstate is None or cstate["deleted"] or cstate["synced_sha256"] != rec.sha256:
-                            parent_sha = cstate["synced_sha256"] if (cstate and not cstate["deleted"]) else ""
-                            self._push_file(rec, parent_sha, report)
-                except Exception as exc:
-                    report.errors.append(f"push {rel}: {exc}")
+                all_paths = sorted(set(local_files.keys()) | set(client_states.keys()))
+                for rel in all_paths:
+                    if is_ignored_relpath(rel):
+                        continue
+                    rec = local_files.get(rel)
+                    cstate = client_states.get(rel)
+                    try:
+                        if rec is None or rec.deleted:
+                            if cstate and not cstate["deleted"] and cstate["synced_sha256"]:
+                                self._push_delete(rel, cstate["synced_sha256"], report)
+                        else:
+                            if cstate is None or cstate["deleted"] or cstate["synced_sha256"] != rec.sha256:
+                                parent_sha = cstate["synced_sha256"] if (cstate and not cstate["deleted"]) else ""
+                                self._push_file(rec, parent_sha, report)
+                    except Exception as exc:
+                        report.errors.append(f"push {rel}: {exc}")
 
-            # Advance remote cursor cleanly after sync round
             self.store.set_meta("remote_last_seq", str(max(last_seq, remote_seq)))
             self.store.scan_local_workspace()
 
@@ -202,37 +200,32 @@ class SyncClient:
         if deleted:
             if abs_path.exists():
                 cur_sha, _, _ = chunk_file(abs_path)
-                if cstate and cstate["synced_sha256"] == cur_sha:
+                if self.read_only or (cstate and cstate["synced_sha256"] == cur_sha):
                     self.store.move_to_trash(rel)
                     report.deleted_local += 1
                     self.store.set_client_state(rel, "", seq, 0, deleted=True)
-                # else: modified locally offline; leave intact so push sends it cleanly
             else:
                 self.store.set_client_state(rel, "", seq, 0, deleted=True)
             return
 
-        # Check if local file already matches remote SHA-256
         local_rec = self.store.get_file(rel)
         if local_rec and not local_rec.deleted and local_rec.sha256 == remote_sha:
             self.store.set_client_state(rel, remote_sha, seq, local_rec.mtime_ns, deleted=False)
             return
 
-        # Check for local offline edit conflict
         if abs_path.exists():
             local_sha, _, _ = chunk_file(abs_path)
             if local_sha == remote_sha:
                 st = abs_path.stat()
                 self.store.set_client_state(rel, remote_sha, seq, st.st_mtime_ns, deleted=False)
                 return
-            if cstate is None or (cstate["synced_sha256"] and cstate["synced_sha256"] != local_sha):
-                # Local diverges from last synced version -> preserve local as conflict copy!
+            if (not self.read_only) and (cstate is None or (cstate["synced_sha256"] and cstate["synced_sha256"] != local_sha)):
                 cpath = conflict_filename(rel, self.device_name)
                 c_abs = self.store.abs_path(cpath)
                 c_abs.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(abs_path, c_abs)
                 report.conflicts.append(cpath)
 
-        # Fetch chunk manifest from hub
         q = urllib.parse.urlencode({"path": rel})
         st_code, raw = self._request("GET", f"/api/v1/files/chunks?{q}")
         if st_code != 200:
@@ -241,7 +234,6 @@ class SyncClient:
         remote_chunks = manifest["chunks"]
         total_size = int(manifest["size"])
 
-        # Determine which chunks are already available locally
         needed: list[str] = []
         seen_needed: set[str] = set()
         for c in remote_chunks:
@@ -252,7 +244,6 @@ class SyncClient:
 
         fetched: dict[str, bytes] = {}
         if needed:
-            # Fetch in batches up to 64 hashes
             for i in range(0, len(needed), 64):
                 batch = needed[i : i + 64]
                 st_c, raw_c = self._request("POST", "/api/v1/chunks/fetch", {"hashes": batch})
@@ -266,7 +257,6 @@ class SyncClient:
                     fetched[h] = raw_bytes
                     report.bytes_transferred += len(raw_bytes)
 
-        # Assemble atomically
         abs_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.store.staging_dir / f".pull-{uuid.uuid4().hex}"
         full_hash = hashlib.sha256()
@@ -326,8 +316,6 @@ class SyncClient:
         missing = set(plan.get("missing_hashes", []))
         chunk_by_hash = {c.sha256: c for c in rec.chunks}
         uploaded_bytes = 0
-
-        # Upload missing chunks in batches
         missing_list = list(missing)
         for i in range(0, len(missing_list), 24):
             batch_hashes = missing_list[i : i + 24]

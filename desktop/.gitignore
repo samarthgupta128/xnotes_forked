@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+
+# Local runtime state & databases (never commit)
+*.db
+*.db-wal
+*.db-shm
+local_state.json
+render_cache/
+staging_chunks/
+trash/
+backups/
+
+# Personal notes & exports
+*.xnote
+*.xcanvas
+*.xtemplate
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.m4a
+*.ogg
+*.wav
+!docs/assets/**
+
+# Environment & secrets
+.env
+.env.*
+*.token
+*.key
+*.pem
+
+# Editors & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
